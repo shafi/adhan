@@ -67,6 +67,9 @@ EXCLUDED_WORDS = re.compile(
 )
 # Reciters never to play, matched in the title (Latin or Persian/Arabic script).
 EXCLUDED_RECITERS = re.compile(r"yarr?ahi|یراحی|يراحي")
+# Re-uploads of the same Yarrahi recording, which has a synth chord under the
+# voice. Most don't name him in the title, so they are blocked by video id.
+EXCLUDED_IDS = {"ShtC5kDCbxw", "9VKQh99nwtg", "NTP8d4xmjrI", "2g7JJ4BX_-U", "OodG69EppXU"}
 MIN_SECONDS, MAX_SECONDS = 60, 600
 AUDIO_TYPES = {".m4a": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg", ".mp3": "audio/mpeg"}
 
@@ -98,6 +101,8 @@ def upgrade_yt_dlp():
 
 
 def is_candidate(kind, entry):
+    if entry.get("id") in EXCLUDED_IDS:
+        return False
     title = (entry.get("title") or "").lower()
     duration = entry.get("duration") or 0
     views = entry.get("view_count") or 0
