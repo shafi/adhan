@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A static, dependency-free tablet-kiosk web app for Islamic prayer times. No build step, no bundler, no package.json — plain HTML/CSS/JS served as-is.
+A static, dependency-free tablet-kiosk web app for Islamic prayer times. No build step or bundler — plain HTML/CSS/JS served as-is. `package.json` is only for the Android shell.
 
 ## Commands
 
@@ -13,7 +13,7 @@ A static, dependency-free tablet-kiosk web app for Islamic prayer times. No buil
 # geolocation requires HTTPS or localhost):
 python3 -m http.server 8080
 
-# Build/run via the production container:
+# Build/run the Docker image (not what k8s runs; see Deployment):
 docker build -t adhan .
 docker run --rm -p 8080:80 adhan
 
@@ -29,14 +29,14 @@ There is no linter, formatter, or test runner configured. Use `node --check <fil
 
 ## Architecture
 
-**Four static files make up the entire app**, loaded directly by `index.html` with plain `<script>` tags (`azkar.js` before `app.js`) — no modules, no imports:
+**The web app is four main static files plus `manifest.webmanifest`.** `index.html` loads the scripts with plain `<script>` tags (`azkar.js` before `app.js`) — no modules, no imports:
 
 - `index.html` — structure only; all interactive elements are found by `document.getElementById` in `app.js`.
 - `app.js` — all application logic in one file: prayer-time astronomical calculation, clock/countdown rendering, the settings panel, adhan audio playback, the masjid lookup, and dua-of-the-day rendering.
 - `azkar.js` — a static `AZKAR` array (100 azkar/duas: Arabic with diacritics, English, source reference). Loaded as a global before `app.js`.
 - `styles.css` — all styling, including the Islamic-geometric decorative theme.
 
-**Prayer time calculation is done entirely on-device** (`calculatePrayerTimes` and its helpers in `app.js`) from raw lat/lon + a calculation-method angle table (`METHODS`) — no external prayer-times API is called. Only reverse-geocoding (place name display, via Nominatim) and the masjid lookup call external services.
+**Prayer time calculation is done entirely on-device** (`calculatePrayerTimes` and its helpers in `app.js`) from raw lat/lon + a calculation-method angle table (`METHODS`) — no external prayer-times API is called. External services are used for reverse-geocoding (place name display, via Nominatim), the masjid lookup, the fixed adhan recordings (praytimes.org, and archive.org for Fajr) and Google Fonts.
 
 **State persistence is `localStorage`-only** — no database, and the only server-side code is the optional YouTube adhan service below. Keys in use: `adhanAudioEnabled`, `prayerMethod`, `adhanReciter`, `fajrAdhanReciter`, `prayerAudioEnabled`, `playedAdhans`, `claudeApiKey`, `masjidInfo`, `showDuaOfDay`, `showUpcomingDates`.
 
@@ -56,7 +56,7 @@ There is no linter, formatter, or test runner configured. Use `node --check <fil
 
 ## Deployment
 
-This repo's own `k8s/` + `kustomization.yaml` define the live deployment. It's **deployed by ArgoCD**: the `adhan` Application in the homelab repo (`~/projects/homelab/argocd/apps/templates/adhan.yaml`) points at this repo's root (`path: .`, `targetRevision: HEAD`) with automated sync, prune and self-heal. So pushing to `main` *is* the deploy, and there's no `kubectl apply` step. Anything new must be reachable from `kustomization.yaml`. Changes to the Application itself (repo, path, sync policy) go in the homelab repo. Key detail: `k8s/deployment.yaml` runs plain `image: nginx:alpine` and serves the app via a **ConfigMap volume mount** (`configMapGenerator` in `kustomization.yaml`) that overlays `/usr/share/nginx/html` — it does **not** use the Docker image built by `.github/workflows/docker.yml`. **Any new static file added to the app must also be added to `configMapGenerator.files` in `kustomization.yaml`**, or it will be present in the git repo and the Docker image but silently absent from the actual k8s deployment (this has happened before — `azkar.js` was initially omitted).
+This repo's own `k8s/` + `kustomization.yaml` define the live deployment. It's **deployed by ArgoCD**: the `adhan` Application in the homelab repo (`~/projects/homelab/argocd/apps/templates/adhan.yaml`) points at this repo's root (`path: .`, `targetRevision: HEAD`) with automated sync, prune and self-heal. So pushing to `main` *is* the deploy, and there's no `kubectl apply` step. Anything new must be reachable from `kustomization.yaml`. Changes to the Application itself (repo, path, sync policy) go in the homelab repo. Key detail: `k8s/deployment.yaml` runs plain `image: nginx:alpine` and serves the app via a **ConfigMap volume mount** (`configMapGenerator` in `kustomization.yaml`) that overlays `/usr/share/nginx/html` — it does **not** use the Docker image built by `.github/workflows/docker.yml`. **Any new static file added to the app must also be added to `configMapGenerator.files` in `kustomization.yaml`**, or it will be present in the git repo and the Docker image but silently absent from the actual k8s deployment.
 
 The site (`adhan.shafi.org`) is fronted by Cloudflare. **`nginx.conf` is not used in k8s.** The Deployment runs stock `nginx:alpine` and only overlays the HTML directory, so its `expires 1h` rule applies to the Docker image alone. In production, `app.js`/`styles.css`/etc. are served with `Cache-Control: max-age=14400` (**4 hours**, Cloudflare's default browser TTL), and Cloudflare's edge cache also holds them. After a deploy, the edge keeps serving the old `app.js` (`cf-cache-status: HIT`) until it expires or is purged; a browser hard-refresh does **not** bypass it. Tablets can also keep their own 4h browser copy after a purge, and a kiosk page that never reloads won't pick up changes until it does. If deployed changes aren't showing up, compare `curl -A '<browser UA>' https://adhan.shafi.org/app.js` (check `cf-cache-status`/`age`) with a cache-busted `?v=$(date +%s)` request before assuming a code bug. Purge by URL through the Cloudflare API or dashboard. Plain `curl` (default UA) gets a Cloudflare bot-challenge 403, so pass a browser `-A` when testing.
 
