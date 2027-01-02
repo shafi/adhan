@@ -65,6 +65,8 @@ EXCLUDED_WORDS = re.compile(
     r"\b(hours?|live|compilation|ringtone|shia|nasheed|quran|recitation|(re)?mix(ed)?"
     r"|tilawa[th]?|iqamah?|kids|cartoon|reaction|مباشر|إقامة|اقامة|ساعة|ساعات|ريمكس)\b"
 )
+# Reciters never to play, matched in the title (Latin or Persian/Arabic script).
+EXCLUDED_RECITERS = re.compile(r"yarr?ahi|یراحی|يراحي")
 MIN_SECONDS, MAX_SECONDS = 60, 600
 AUDIO_TYPES = {".m4a": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg", ".mp3": "audio/mpeg"}
 
@@ -101,7 +103,7 @@ def is_candidate(kind, entry):
     views = entry.get("view_count") or 0
     if not (MIN_SECONDS <= duration <= MAX_SECONDS) or views < MIN_VIEWS:
         return False
-    if EXCLUDED_WORDS.search(title) or not ADHAN_WORDS.search(title):
+    if EXCLUDED_WORDS.search(title) or EXCLUDED_RECITERS.search(title) or not ADHAN_WORDS.search(title):
         return False
     mentions_fajr = bool(FAJR_WORDS.search(title))
     return mentions_fajr if kind == "fajr" else not mentions_fajr
